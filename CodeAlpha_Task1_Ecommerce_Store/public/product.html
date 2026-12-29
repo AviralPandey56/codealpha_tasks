@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Product Details — ShopAlpha</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="container">
+    <p style="margin-top:0;"><a href="/" class="nav-link" style="display:inline-block;">← Back to Store</a></p>
+    <section id="product-detail" class="panel">Loading product...</section>
+    <h2 style="margin:2rem 0 1rem;">Related Products</h2>
+    <section id="related-grid" class="grid"></section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { escapeHtml, apiFetch, addToCart, renderNavbar, showToast } = window.ShopAlpha;
+
+    async function init() {
+      await renderNavbar('shop');
+      const id = new URLSearchParams(window.location.search).get('id');
+      const container = document.getElementById('product-detail');
+      if (!id) {
+        container.innerHTML = '<div class="empty-state">No product selected.</div>';
+        return;
+      }
+
+      try {
+        const { product, related } = await apiFetch(`/api/products/${encodeURIComponent(id)}`);
+        document.title = `${product.name} — ShopAlpha`;
+
+        const specRows = Object.entries(product.specs || {})
+          .map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`)
+          .join('');
+
+        container.innerHTML = `
+          <div class="two-col">
+            <img src="${product.image_url}" alt="${escapeHtml(product.name)}" style="width:100%;border-radius:12px;object-fit:cover;" />
+            <div>
+              <div class="meta-row" style="margin-bottom:0.5rem;">
+                <span>${escapeHtml(product.category)}</span>
+                <span>★ ${product.rating.toFixed(1)} rating</span>
+              </div>
+              <h1 style="margin:0 0 0.5rem;">${escapeHtml(product.name)}</h1>
+              <div class="price" style="font-size:1.65rem;margin-bottom:0.75rem;">$${product.price.toFixed(2)}</div>
+              <p style="color:var(--muted);">${escapeHtml(product.description)}</p>
+              <p><strong>Availability:</strong> ${product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}</p>
+              <div style="display:flex;gap:0.75rem;align-items:center;margin:1rem 0;">
+                <input type="number" id="qty-input" value="1" min="1" max="${Math.max(1, product.stock)}" style="width:90px;" />
+                <button class="btn btn-primary" id="add-detail-btn" ${product.stock < 1 ? 'disabled' : ''}>
+                  ${product.stock < 1 ? 'Out of Stock' : 'Add to Cart'}
+                </button>
+                <a class="btn btn-outline" href="/cart.html">Go to Cart</a>
+              </div>
+              <h3 style="margin-top:1.5rem;">Specifications</h3>
+              <table class="specs-table">${specRows}</table>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('add-detail-btn').addEventListener('click', async () => {
+          const qty = Math.max(1, Number(document.getElementById('qty-input').value || 1));
+          try {
+            await addToCart(product.id, qty);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+
+        const relatedGrid = document.getElementById('related-grid');
+        relatedGrid.innerHTML = related.length
+          ? related
+              .map(
+                (r) => `
+              <article class="card">
+                <a href="/product.html?id=${r.id}"><img class="card-img" src="${r.image_url}" alt="${escapeHtml(r.name)}" /></a>
+                <div class="card-body">
+                  <h3 class="card-title"><a href="/product.html?id=${r.id}">${escapeHtml(r.name)}</a></h3>
+                  <div class="price">$${r.price.toFixed(2)}</div>
+                  <div class="card-actions">
+                    <a class="btn btn-outline" href="/product.html?id=${r.id}">View Details</a>
+                  </div>
+                </div>
+              </article>
+            `
+              )
+              .join('')
+          : '<div class="empty-state">No related products in this category.</div>';
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

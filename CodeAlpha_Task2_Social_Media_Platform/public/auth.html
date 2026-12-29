@@ -1,0 +1,269 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login / Register — PulseNet</title>
+  <link rel="stylesheet" href="/styles.css" />
+
+  <style>
+    .auth-tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .auth-tabs button {
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .auth-form {
+      display: none;
+      gap: 0.85rem;
+    }
+
+    .auth-form.active {
+      display: grid;
+    }
+
+    .auth-form input {
+      width: 100%;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+
+<body>
+
+  <header class="navbar" id="navbar"></header>
+
+  <main class="layout" style="grid-template-columns:1fr;max-width:460px;">
+
+    <section class="panel">
+
+      <h2 style="text-align:center;">Welcome to PulseNet</h2>
+      <p style="text-align:center;">Login or create your account</p>
+
+      <div class="auth-tabs">
+        <button type="button" class="btn btn-primary" id="tab-login">
+          Login
+        </button>
+
+        <button type="button" class="btn btn-outline" id="tab-register">
+          Register
+        </button>
+      </div>
+
+      <!-- LOGIN FORM -->
+      <form id="login-form" class="auth-form active">
+
+        <input
+          id="login-id"
+          type="text"
+          required
+          placeholder="Username or Email"
+        />
+
+        <input
+          id="login-pass"
+          type="password"
+          required
+          placeholder="Password"
+        />
+
+        <button class="btn btn-primary" type="submit">
+          Sign In
+        </button>
+
+        <button
+          class="btn btn-outline"
+          type="button"
+          id="demo-btn"
+        >
+          Use Demo (@alex / demo1234)
+        </button>
+
+      </form>
+
+      <!-- REGISTER FORM -->
+      <form id="reg-form" class="auth-form">
+
+        <input
+          id="reg-username"
+          type="text"
+          required
+          placeholder="Username (e.g. maya_dev)"
+        />
+
+        <input
+          id="reg-name"
+          type="text"
+          required
+          placeholder="Display Name"
+        />
+
+        <input
+          id="reg-email"
+          type="email"
+          required
+          placeholder="Email Address"
+        />
+
+        <input
+          id="reg-pass"
+          type="password"
+          minlength="6"
+          required
+          placeholder="Password (6+ characters)"
+        />
+
+        <button class="btn btn-primary" type="submit">
+          Create Account
+        </button>
+
+      </form>
+
+    </section>
+
+  </main>
+
+  <script src="/app.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+
+      const pulse = window.PulseNet;
+
+      if (!pulse) {
+        console.error('PulseNet app.js is not loaded!');
+        return;
+      }
+
+      const {
+        setSession,
+        apiFetch,
+        renderNavbar,
+        showToast
+      } = pulse;
+
+      renderNavbar('auth');
+
+      const loginForm = document.getElementById('login-form');
+      const regForm = document.getElementById('reg-form');
+
+      const tabLogin = document.getElementById('tab-login');
+      const tabReg = document.getElementById('tab-register');
+
+      // LOGIN TAB
+      tabLogin.addEventListener('click', function () {
+
+        loginForm.classList.add('active');
+        regForm.classList.remove('active');
+
+        tabLogin.classList.replace('btn-outline', 'btn-primary');
+        tabReg.classList.replace('btn-primary', 'btn-outline');
+
+      });
+
+      // REGISTER TAB
+      tabReg.addEventListener('click', function () {
+
+        loginForm.classList.remove('active');
+        regForm.classList.add('active');
+
+        tabReg.classList.replace('btn-outline', 'btn-primary');
+        tabLogin.classList.replace('btn-primary', 'btn-outline');
+
+      });
+
+      // DEMO LOGIN
+      document.getElementById('demo-btn').addEventListener('click', function () {
+
+        document.getElementById('login-id').value = 'alex';
+        document.getElementById('login-pass').value = 'demo1234';
+
+      });
+
+      // LOGIN SUBMIT
+      loginForm.addEventListener('submit', async function (e) {
+
+        e.preventDefault();
+
+        const button = loginForm.querySelector('[type="submit"]');
+
+        button.disabled = true;
+        button.textContent = 'Signing In...';
+
+        try {
+
+          const data = await apiFetch('/api/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({
+              identifier: document.getElementById('login-id').value.trim(),
+              password: document.getElementById('login-pass').value
+            })
+          });
+
+          setSession(data.user, data.token);
+
+          window.location.href = '/';
+
+        } catch (err) {
+
+          showToast(err.message || 'Login failed!', true);
+
+        } finally {
+
+          button.disabled = false;
+          button.textContent = 'Sign In';
+
+        }
+
+      });
+
+      // REGISTER SUBMIT
+      regForm.addEventListener('submit', async function (e) {
+
+        e.preventDefault();
+
+        const button = regForm.querySelector('[type="submit"]');
+
+        button.disabled = true;
+        button.textContent = 'Creating Account...';
+
+        try {
+
+          const data = await apiFetch('/api/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              username: document.getElementById('reg-username').value.trim(),
+              displayName: document.getElementById('reg-name').value.trim(),
+              email: document.getElementById('reg-email').value.trim(),
+              password: document.getElementById('reg-pass').value
+            })
+          });
+
+          setSession(data.user, data.token);
+
+          window.location.href = '/';
+
+        } catch (err) {
+
+          showToast(err.message || 'Registration failed!', true);
+
+        } finally {
+
+          button.disabled = false;
+          button.textContent = 'Create Account';
+
+        }
+
+      });
+
+    });
+  </script>
+
+</body>
+</html>

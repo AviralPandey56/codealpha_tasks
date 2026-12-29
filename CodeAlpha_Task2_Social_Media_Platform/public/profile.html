@@ -1,0 +1,506 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Profile — PulseNet</title>
+  <link rel="stylesheet" href="/styles.css" />
+
+  <style>
+    .profile-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .profile-info {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .profile-stats {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      margin-top: 1.2rem;
+      color: var(--muted);
+    }
+
+    .profile-stats strong {
+      color: var(--text);
+    }
+
+    .edit-form {
+      display: none;
+      gap: 0.8rem;
+      margin-top: 1.2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .edit-form.active {
+      display: grid;
+    }
+
+    .edit-form input,
+    .edit-form textarea {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .avatar-preview {
+      width: 45px;
+      height: 45px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: white;
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+
+<header class="navbar" id="navbar"></header>
+
+<main class="layout" style="grid-template-columns:1fr;max-width:780px;">
+
+  <section class="panel" id="profile-card">
+    Loading profile...
+  </section>
+
+  <section id="profile-posts"></section>
+
+</main>
+
+<script src="/app.js"></script>
+
+<script>
+(() => {
+
+  const {
+    escapeHtml,
+    getUser,
+    setSession,
+    getToken,
+    initials,
+    showToast,
+    apiFetch,
+    renderNavbar,
+    renderPostCard,
+    bindPostEvents
+  } = window.PulseNet;
+
+  const card = document.getElementById('profile-card');
+  const postsContainer = document.getElementById('profile-posts');
+
+  renderNavbar('profile');
+
+  let profile = null;
+  let currentUser = getUser();
+
+  const params = new URLSearchParams(window.location.search);
+
+  const username = params.get('username') || currentUser?.username;
+
+  // Safe avatar color
+  function safeColor(color) {
+    return /^#[0-9a-fA-F]{6}$/.test(color || '')
+      ? color
+      : '#6366f1';
+  }
+
+  // Load profile
+  async function init() {
+
+    currentUser = getUser();
+
+    if (!username) {
+      card.innerHTML = `
+        <h2>Login Required</h2>
+        <p>Please login to view your profile.</p>
+        <a href="/auth.html" class="btn btn-primary">
+          Login / Register
+        </a>
+      `;
+      return;
+    }
+
+    try {
+
+      const result = await apiFetch(
+        `/api/users/${encodeURIComponent(username)}`
+      );
+
+      profile = result.profile;
+
+      if (!profile) {
+        throw new Error('Profile not found.');
+      }
+
+      const isMe = currentUser &&
+        String(currentUser.id) === String(profile.id);
+
+      document.title =
+        `${profile.display_name} (@${profile.username}) — PulseNet`;
+
+      renderProfile(isMe);
+
+      await loadUserPosts();
+
+    } catch (err) {
+
+      console.error(err);
+
+      card.innerHTML = `
+        <div style="text-align:center;padding:1rem;">
+          <h2>Unable to load profile</h2>
+          <p>${escapeHtml(err.message)}</p>
+          <button class="btn btn-primary" id="retry-btn">
+            Try Again
+          </button>
+        </div>
+      `;
+
+      document.getElementById('retry-btn')
+        ?.addEventListener('click', init);
+
+    }
+  }
+
+  // Render profile information
+  function renderProfile(isMe) {
+
+    const color = safeColor(profile.avatar_color);
+
+    card.innerHTML = `
+
+      <div class="profile-header">
+
+        <div class="profile-info">
+
+          <div class="avatar avatar-lg"
+               style="background:${color}">
+            ${escapeHtml(initials(
+              profile.display_name || profile.username
+            ))}
+          </div>
+
+          <div>
+
+            <h1 style="margin:0;">
+              ${escapeHtml(profile.display_name)}
+            </h1>
+
+            <div style="color:var(--muted);">
+              @${escapeHtml(profile.username)}
+              ${profile.location
+                ? ` · ${escapeHtml(profile.location)}`
+                : ''}
+            </div>
+
+          </div>
+
+        </div>
+
+        <div>
+
+          ${
+            isMe
+            ? `
+              <button class="btn btn-outline" id="edit-profile-btn">
+                Edit Profile
+              </button>
+            `
+            : currentUser
+            ? `
+              <button
+                class="btn ${profile.is_following
+                  ? 'btn-outline'
+                  : 'btn-primary'}"
+                id="profile-follow-btn">
+
+                ${profile.is_following ? 'Following' : 'Follow'}
+
+              </button>
+            `
+            : ''
+          }
+
+        </div>
+
+      </div>
+
+      <p style="margin-top:1.2rem;">
+        ${escapeHtml(profile.bio || 'No bio added yet.')}
+      </p>
+
+      <div class="profile-stats">
+
+        <span>
+          <strong>${Number(profile.posts_count) || 0}</strong>
+          Posts
+        </span>
+
+        <span>
+          <strong id="followers-count">
+            ${Number(profile.followers_count) || 0}
+          </strong>
+          Followers
+        </span>
+
+        <span>
+          <strong>${Number(profile.following_count) || 0}</strong>
+          Following
+        </span>
+
+      </div>
+
+      ${
+        isMe
+        ? `
+          <form class="edit-form" id="edit-profile-form">
+
+            <input
+              id="edit-name"
+              value="${escapeHtml(profile.display_name || '')}"
+              placeholder="Display Name"
+              maxlength="60"
+              required
+            />
+
+            <input
+              id="edit-location"
+              value="${escapeHtml(profile.location || '')}"
+              placeholder="Location"
+              maxlength="100"
+            />
+
+            <textarea
+              id="edit-bio"
+              rows="3"
+              maxlength="250"
+              placeholder="Write something about yourself..."
+            >${escapeHtml(profile.bio || '')}</textarea>
+
+            <div style="display:flex;align-items:center;gap:12px;">
+
+              <label for="edit-color">Avatar Color:</label>
+
+              <input
+                type="color"
+                id="edit-color"
+                value="${color}"
+                style="width:55px;height:40px;padding:2px;"
+              />
+
+            </div>
+
+            <div style="display:flex;gap:10px;">
+
+              <button class="btn btn-primary" type="submit">
+                Save Changes
+              </button>
+
+              <button class="btn btn-outline"
+                      type="button"
+                      id="cancel-edit">
+                Cancel
+              </button>
+
+            </div>
+
+          </form>
+        `
+        : ''
+      }
+
+    `;
+
+    setupFollowButton();
+    setupEditForm();
+
+  }
+
+  // Follow / Unfollow
+  function setupFollowButton() {
+
+    const button = document.getElementById('profile-follow-btn');
+
+    if (!button) return;
+
+    button.addEventListener('click', async () => {
+
+      if (button.disabled) return;
+
+      button.disabled = true;
+
+      try {
+
+        const result = await apiFetch(
+          `/api/users/${encodeURIComponent(profile.username)}/follow`,
+          { method: 'POST' }
+        );
+
+        profile.is_following = result.following;
+        profile.followers_count = result.followers_count;
+
+        button.textContent = result.following
+          ? 'Following'
+          : 'Follow';
+
+        button.className = result.following
+          ? 'btn btn-outline'
+          : 'btn btn-primary';
+
+        document.getElementById('followers-count').textContent =
+          result.followers_count;
+
+        showToast(
+          result.following
+            ? 'You are now following this user!'
+            : 'You unfollowed this user.'
+        );
+
+      } catch (err) {
+
+        showToast(err.message, true);
+
+      } finally {
+
+        button.disabled = false;
+
+      }
+
+    });
+
+  }
+
+  // Edit Profile
+  function setupEditForm() {
+
+    const editButton = document.getElementById('edit-profile-btn');
+    const form = document.getElementById('edit-profile-form');
+
+    if (!editButton || !form) return;
+
+    editButton.addEventListener('click', () => {
+      form.classList.toggle('active');
+    });
+
+    document.getElementById('cancel-edit')
+      .addEventListener('click', () => {
+        form.classList.remove('active');
+      });
+
+    form.addEventListener('submit', async (e) => {
+
+      e.preventDefault();
+
+      const button = form.querySelector('[type="submit"]');
+
+      button.disabled = true;
+      button.textContent = 'Saving...';
+
+      try {
+
+        const result = await apiFetch('/api/users/me', {
+          method: 'PUT',
+
+          body: JSON.stringify({
+
+            display_name:
+              document.getElementById('edit-name').value.trim(),
+
+            location:
+              document.getElementById('edit-location').value.trim(),
+
+            bio:
+              document.getElementById('edit-bio').value.trim(),
+
+            avatar_color:
+              document.getElementById('edit-color').value
+
+          })
+        });
+
+        if (!result.user) {
+          throw new Error('Updated user information was not returned.');
+        }
+
+        setSession(result.user, getToken());
+
+        currentUser = getUser();
+
+        showToast('Profile updated successfully!');
+
+        await init();
+
+      } catch (err) {
+
+        showToast(err.message || 'Profile update failed.', true);
+
+        button.disabled = false;
+        button.textContent = 'Save Changes';
+
+      }
+
+    });
+
+  }
+
+  // Load user's posts
+  async function loadUserPosts() {
+
+    try {
+
+      const result = await apiFetch(
+        `/api/posts?username=${encodeURIComponent(profile.username)}`
+      );
+
+      const posts = result.posts || [];
+
+      postsContainer.innerHTML = posts.length
+
+        ? posts.map(post =>
+            renderPostCard(post, getUser())
+          ).join('')
+
+        : `
+          <div class="panel" style="text-align:center;">
+            <h3>No Posts Yet</h3>
+            <p style="color:var(--muted);">
+              This user hasn't published any posts yet.
+            </p>
+          </div>
+        `;
+
+      bindPostEvents(postsContainer, loadUserPosts);
+
+    } catch (err) {
+
+      console.error('Post loading error:', err);
+
+      postsContainer.innerHTML = `
+        <div class="panel">
+          Unable to load posts: ${escapeHtml(err.message)}
+        </div>
+      `;
+
+    }
+
+  }
+
+  // Start
+  init();
+
+})();
+</script>
+
+</body>
+</html>

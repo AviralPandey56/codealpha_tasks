@@ -1,0 +1,276 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseNet — Social Media Platform</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="layout">
+    <section>
+      <div class="panel" id="composer-panel"></div>
+
+      <div class="tabs">
+        <button class="btn btn-primary" id="tab-all">Explore All</button>
+        <button class="btn btn-outline" id="tab-following">Following</button>
+      </div>
+
+      <div id="feed-list">Loading posts...</div>
+    </section>
+
+    <aside>
+      <div class="panel">
+        <h3 style="margin-top:0;">People on PulseNet</h3>
+        <div id="suggested-users">Loading...</div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+
+  <script>
+    const PulseNet = window.PulseNet;
+
+    const safeHtml = PulseNet.escapeHtml;
+    const getCurrentUser = PulseNet.getUser;
+    const getInitials = PulseNet.initials;
+
+    let activeFeed = 'all';
+
+    function renderComposer() {
+      const panel = document.getElementById('composer-panel');
+      const user = getCurrentUser();
+
+      if (!user) {
+        panel.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+            <div>
+              <strong>Join the conversation on PulseNet</strong>
+              <div style="color:var(--muted);font-size:0.9rem;">
+                Sign in to share posts, follow creators, and leave comments.
+              </div>
+            </div>
+            <a class="btn btn-primary" href="/auth.html">
+              Login / Sign Up
+            </a>
+          </div>
+        `;
+        return;
+      }
+
+      panel.innerHTML = `
+        <form id="post-form" style="display:grid;gap:0.75rem;">
+          <textarea
+            id="post-content"
+            rows="3"
+            placeholder="What's on your mind, ${safeHtml(user.display_name)}?"
+            required
+          ></textarea>
+
+          <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;">
+            <input
+              id="post-image"
+              placeholder="Optional image URL (https://...)"
+              style="flex:1;"
+            />
+            <button class="btn btn-primary" type="submit">
+              Publish Post
+            </button>
+          </div>
+        </form>
+      `;
+
+      document.getElementById('post-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const submitBtn = e.target.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+
+        try {
+          await PulseNet.apiFetch('/api/posts', {
+            method: 'POST',
+            body: JSON.stringify({
+              content: document.getElementById('post-content').value,
+              imageUrl: document.getElementById('post-image').value
+            })
+          });
+
+          document.getElementById('post-content').value = '';
+          document.getElementById('post-image').value = '';
+
+          PulseNet.showToast('Post published!');
+          await loadFeed();
+
+        } catch (err) {
+          PulseNet.showToast(err.message || 'Unable to publish post.', true);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    }
+
+    async function loadFeed() {
+      const user = getCurrentUser();
+      const list = document.getElementById('feed-list');
+
+      try {
+        if (activeFeed === 'following' && !user) {
+          list.innerHTML = `
+            <div class="panel">
+              Sign in to view posts from people you follow.
+            </div>
+          `;
+          return;
+        }
+
+        list.innerHTML = 'Loading posts...';
+
+        const { posts } = await PulseNet.apiFetch(
+          `/api/posts?feed=${activeFeed}`
+        );
+
+        if (!posts || !posts.length) {
+          list.innerHTML = `
+            <div class="panel">
+              No posts in this feed yet.
+            </div>
+          `;
+          return;
+        }
+
+        list.innerHTML = posts
+          .map((post) => PulseNet.renderPostCard(post, user))
+          .join('');
+
+        PulseNet.bindPostEvents(list, loadFeed);
+
+      } catch (err) {
+        list.innerHTML = `
+          <div class="panel">
+            Unable to load posts: ${safeHtml(err.message)}
+          </div>
+        `;
+        console.error('Feed loading error:', err);
+      }
+    }
+
+    async function loadSuggestedUsers() {
+      const user = getCurrentUser();
+      const box = document.getElementById('suggested-users');
+
+      try {
+        const { users } = await PulseNet.apiFetch('/api/users');
+
+        if (!users || !users.length) {
+          box.innerHTML = '<p>No users found.</p>';
+          return;
+        }
+
+        box.innerHTML = users.map((u) => `
+          <div class="user-row">
+            <a
+              href="/profile.html?username=${encodeURIComponent(u.username)}"
+              style="display:flex;align-items:center;gap:0.65rem;min-width:0;"
+            >
+              <div
+                class="avatar"
+                style="background:${safeHtml(u.avatar_color || '#6366f1')}"
+              >
+                ${safeHtml(getInitials(u.display_name || u.username))}
+              </div>
+
+              <div style="min-width:0;">
+                <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  ${safeHtml(u.display_name)}
+                </div>
+
+                <div style="color:var(--muted);font-size:0.82rem;">
+                  @${safeHtml(u.username)} · ${Number(u.followers_count) || 0} followers
+                </div>
+              </div>
+            </a>
+
+            ${
+              user && user.id !== u.id
+                ? `
+                  <button
+                    class="btn ${u.is_following ? 'btn-outline' : 'btn-primary'} follow-btn"
+                    data-username="${safeHtml(u.username)}"
+                    style="padding:0.35rem 0.7rem;font-size:0.82rem;"
+                  >
+                    ${u.is_following ? 'Following' : 'Follow'}
+                  </button>
+                `
+                : ''
+            }
+          </div>
+        `).join('');
+
+        box.querySelectorAll('.follow-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+
+            btn.disabled = true;
+
+            try {
+              const res = await PulseNet.apiFetch(
+                `/api/users/${encodeURIComponent(btn.dataset.username)}/follow`,
+                { method: 'POST' }
+              );
+
+              btn.textContent = res.following
+                ? 'Following'
+                : 'Follow';
+
+              btn.className = `btn ${res.following ? 'btn-outline' : 'btn-primary'} follow-btn`;
+
+              if (activeFeed === 'following') {
+                await loadFeed();
+              }
+
+            } catch (err) {
+              PulseNet.showToast(err.message || 'Follow action failed.', true);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+
+      } catch (err) {
+        box.innerHTML = `
+          <p>Unable to load users: ${safeHtml(err.message)}</p>
+        `;
+        console.error('Users loading error:', err);
+      }
+    }
+
+    document.getElementById('tab-all').addEventListener('click', () => {
+      activeFeed = 'all';
+
+      document.getElementById('tab-all').className = 'btn btn-primary';
+      document.getElementById('tab-following').className = 'btn btn-outline';
+
+      loadFeed();
+    });
+
+    document.getElementById('tab-following').addEventListener('click', () => {
+      activeFeed = 'following';
+
+      document.getElementById('tab-following').className = 'btn btn-primary';
+      document.getElementById('tab-all').className = 'btn btn-outline';
+
+      loadFeed();
+    });
+
+    PulseNet.renderNavbar('feed');
+
+    renderComposer();
+    loadFeed();
+    loadSuggestedUsers();
+  </script>
+</body>
+</html>

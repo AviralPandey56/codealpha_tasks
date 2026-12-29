@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopAlpha — E-commerce Store</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <h1>Curated Everyday Tech &amp; Essentials</h1>
+        <p>Free shipping on orders over $100. Browse our handpicked electronics, desk gear, and apparel with instant checkout.</p>
+      </div>
+      <a class="btn" style="background:#fff;color:#1e3a8a;" href="/cart.html">View Cart &amp; Checkout</a>
+    </section>
+
+    <section class="toolbar">
+      <div class="chips" id="category-chips"></div>
+      <div class="controls">
+        <input type="search" id="search-input" placeholder="Search products..." aria-label="Search products" />
+        <select id="sort-select" aria-label="Sort products">
+          <option value="featured">Featured</option>
+          <option value="price_asc">Price: Low to High</option>
+          <option value="price_desc">Price: High to Low</option>
+          <option value="rating">Top Rated</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="grid" id="product-grid"></section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { escapeHtml, apiFetch, addToCart, renderNavbar, showToast } = window.ShopAlpha;
+    let activeCategory = 'All';
+
+    async function loadProducts() {
+      const search = document.getElementById('search-input').value.trim();
+      const sort = document.getElementById('sort-select').value;
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (activeCategory !== 'All') params.set('category', activeCategory);
+      if (sort) params.set('sort', sort);
+
+      const data = await apiFetch(`/api/products?${params.toString()}`);
+      renderCategories(data.categories);
+      renderProducts(data.products);
+    }
+
+    function renderCategories(categories) {
+      const container = document.getElementById('category-chips');
+      const all = ['All', ...categories];
+      container.innerHTML = all
+        .map(
+          (cat) =>
+            `<button class="chip ${cat === activeCategory ? 'active' : ''}" data-category="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+        )
+        .join('');
+
+      container.querySelectorAll('.chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCategory = btn.dataset.category;
+          loadProducts();
+        });
+      });
+    }
+
+    function renderProducts(products) {
+      const grid = document.getElementById('product-grid');
+      if (!products.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No matching products found.</div>`;
+        return;
+      }
+
+      grid.innerHTML = products
+        .map(
+          (p) => `
+          <article class="card">
+            <a href="/product.html?id=${p.id}">
+              <img class="card-img" src="${p.image_url}" alt="${escapeHtml(p.name)}" />
+            </a>
+            <div class="card-body">
+              <div class="meta-row">
+                <span>${escapeHtml(p.category)}</span>
+                <span>★ ${p.rating.toFixed(1)}</span>
+              </div>
+              <h2 class="card-title"><a href="/product.html?id=${p.id}">${escapeHtml(p.name)}</a></h2>
+              <div class="price">$${p.price.toFixed(2)}</div>
+              <div class="meta-row">
+                <span>${p.stock > 0 ? `${p.stock} in stock` : 'Out of stock'}</span>
+              </div>
+              <div class="card-actions">
+                <a class="btn btn-outline" href="/product.html?id=${p.id}">Details</a>
+                <button class="btn btn-primary add-btn" data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>
+                  ${p.stock < 1 ? 'Sold Out' : 'Add to Cart'}
+                </button>
+              </div>
+            </div>
+          </article>
+        `
+        )
+        .join('');
+
+      grid.querySelectorAll('.add-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await addToCart(Number(btn.dataset.id), 1);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+      });
+    }
+
+    let searchTimer;
+    document.getElementById('search-input').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadProducts, 200);
+    });
+    document.getElementById('sort-select').addEventListener('change', loadProducts);
+
+    (async () => {
+      await renderNavbar('shop');
+      await loadProducts();
+    })();
+  </script>
+</body>
+</html>

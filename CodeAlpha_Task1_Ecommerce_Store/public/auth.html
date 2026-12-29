@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In / Register — ShopAlpha</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="container" style="max-width:480px;">
+    <section class="panel">
+      <div style="display:flex;gap:0.5rem;margin-bottom:1.25rem;">
+        <button class="btn btn-primary" id="tab-login" style="flex:1;">Login</button>
+        <button class="btn btn-outline" id="tab-register" style="flex:1;">Register</button>
+      </div>
+
+      <form id="login-form" class="form-grid">
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input id="login-email" type="email" required placeholder="demo@shopalpha.com" />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••" />
+        </div>
+        <button class="btn btn-primary" type="submit">Sign In</button>
+        <button class="btn btn-outline" type="button" id="demo-fill">Use Demo Account (demo@shopalpha.com)</button>
+      </form>
+
+      <form id="register-form" class="form-grid" style="display:none;">
+        <div class="field">
+          <label for="reg-name">Full Name</label>
+          <input id="reg-name" required placeholder="Alex Morgan" />
+        </div>
+        <div class="field">
+          <label for="reg-email">Email</label>
+          <input id="reg-email" type="email" required placeholder="alex@example.com" />
+        </div>
+        <div class="field">
+          <label for="reg-password">Password (min 6 chars)</label>
+          <input id="reg-password" type="password" minlength="6" required placeholder="Create password" />
+        </div>
+        <button class="btn btn-primary" type="submit">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { setSession, syncGuestCartAfterLogin, apiFetch, renderNavbar, showToast } = window.ShopAlpha;
+    const nextUrl = new URLSearchParams(window.location.search).get('next') || '/';
+
+    const loginForm = document.getElementById('login-form');
+    const regForm = document.getElementById('register-form');
+    const tabLogin = document.getElementById('tab-login');
+    const tabReg = document.getElementById('tab-register');
+
+    function setTab(mode) {
+      const isLogin = mode === 'login';
+      loginForm.style.display = isLogin ? 'grid' : 'none';
+      regForm.style.display = isLogin ? 'none' : 'grid';
+      tabLogin.className = `btn ${isLogin ? 'btn-primary' : 'btn-outline'}`;
+      tabReg.className = `btn ${!isLogin ? 'btn-primary' : 'btn-outline'}`;
+    }
+
+    tabLogin.addEventListener('click', () => setTab('login'));
+    tabReg.addEventListener('click', () => setTab('register'));
+
+    document.getElementById('demo-fill').addEventListener('click', () => {
+      document.getElementById('login-email').value = 'demo@shopalpha.com';
+      document.getElementById('login-password').value = 'demo1234';
+    });
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('login-email').value,
+            password: document.getElementById('login-password').value
+          })
+        });
+        setSession(data.user, data.token);
+        await syncGuestCartAfterLogin();
+        window.location.href = nextUrl;
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    regForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await apiFetch('/api/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('reg-name').value,
+            email: document.getElementById('reg-email').value,
+            password: document.getElementById('reg-password').value
+          })
+        });
+        setSession(data.user, data.token);
+        await syncGuestCartAfterLogin();
+        window.location.href = nextUrl;
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    renderNavbar('auth');
+  </script>
+</body>
+</html>

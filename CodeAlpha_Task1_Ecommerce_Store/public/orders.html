@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Orders — ShopAlpha</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="container">
+    <h1 style="margin-top:0;">Order History</h1>
+    <section id="orders-list" class="form-grid"></section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const { escapeHtml, getToken, apiFetch, renderNavbar } = window.ShopAlpha;
+
+    async function init() {
+      await renderNavbar('orders');
+      const container = document.getElementById('orders-list');
+      if (!getToken()) {
+        container.innerHTML = `<div class="panel empty-state"><p>Please sign in to view your orders.</p><a class="btn btn-primary" href="/auth.html?next=/orders.html">Sign In</a></div>`;
+        return;
+      }
+
+      const { orders } = await apiFetch('/api/orders');
+      if (!orders.length) {
+        container.innerHTML = `<div class="panel empty-state"><p>You haven't placed any orders yet.</p><a class="btn btn-primary" href="/">Start Shopping</a></div>`;
+        return;
+      }
+
+      container.innerHTML = orders
+        .map(
+          (o) => `
+          <article class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+              <div>
+                <strong>Order #${o.id}</strong>
+                <span style="color:var(--muted);font-size:0.86rem;margin-left:0.5rem;">${escapeHtml(o.created_at)}</span>
+              </div>
+              <span class="status-pill">${escapeHtml(o.status)}</span>
+            </div>
+            <p style="color:var(--muted);font-size:0.9rem;margin:0.5rem 0;">
+              Ship to: ${escapeHtml(o.shipping_name)}, ${escapeHtml(o.shipping_address)}, ${escapeHtml(o.shipping_city)} ${escapeHtml(o.shipping_postal)} (${escapeHtml(o.payment_method)})
+            </p>
+            <ul style="margin:0.5rem 0;padding-left:1.2rem;">
+              ${o.items
+                .map(
+                  (it) =>
+                    `<li>${escapeHtml(it.product_name)} × ${it.quantity} — $${(it.unit_price * it.quantity).toFixed(2)}</li>`
+                )
+                .join('')}
+            </ul>
+            <div style="text-align:right;font-size:1.05rem;"><strong>Total Paid: $${o.total_amount.toFixed(2)}</strong></div>
+          </article>
+        `
+        )
+        .join('');
+    }
+
+    init();
+  </script>
+</body>
+</html>
